@@ -5,6 +5,7 @@ edition = "2021"
 description = "Workstation + agent control plane: canonical repo layout, Claude Code statusline, agent-shell token-hygiene hooks, AWS SSO helpers, and manifest-driven chezmoi symlink generation."
 license = "MIT"
 repository = "https://github.com/jayantak/dotrig"
+homepage = "https://github.com/jayantak/dotrig"
 readme = "README.md"
 keywords = ["dotfiles", "chezmoi", "cli", "agent", "statusline"]
 categories = ["command-line-utilities"]
