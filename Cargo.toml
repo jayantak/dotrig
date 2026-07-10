@@ -1,0 +1,30 @@
+[package]
+name = "dotrig"
+version = "0.1.0"
+edition = "2021"
+description = "Workstation + agent control plane: canonical repo layout, Claude Code statusline, agent-shell token-hygiene hooks, AWS SSO helpers, and manifest-driven chezmoi symlink generation."
+license = "MIT"
+repository = "https://github.com/jayantak/dotrig"
+readme = "README.md"
+keywords = ["dotfiles", "chezmoi", "cli", "agent", "statusline"]
+categories = ["command-line-utilities"]
+
+[lib]
+name = "dotrig"
+path = "src/lib.rs"
+
+[[bin]]
+name = "dotrig"
+path = "src/bin/dotrig.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+schemars = "0.8"
+regex = "1"
+chrono = "0.4"
+
+[dev-dependencies]
+assert_cmd = "2"
+predicates = "3"

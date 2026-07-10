@@ -1,0 +1,94 @@
+use assert_cmd::Command;
+
+fn input(dir: &str) -> String {
+    format!(
+        r#"{{"model":{{"display_name":"Sonnet 4.6","id":"claude-sonnet-4-6"}},"workspace":{{"current_dir":"{dir}"}}}}"#
+    )
+}
+
+/// Minimal deterministic case: non-git dir, PR+ctx disabled, no aws/sst → just model + dir.
+#[test]
+fn minimal_model_and_dir() {
+    let dir = std::env::temp_dir().join("dotrig-sl-nogit");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let d = dir.to_str().unwrap();
+    let expected = format!("\u{1b}[2mSonnet 4.6\u{1b}[0m {d}");
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["agent", "statusline"])
+        .env("CLAUDE_STATUSLINE_NO_PR", "1")
+        .env("CLAUDE_STATUSLINE_NO_CTX", "1")
+        .env_remove("AWS_PROFILE_PRETTY")
+        .env_remove("SST_STAGE")
+        .write_stdin(input(d))
+        .assert()
+        .success()
+        .stdout(expected);
+}
+
+#[test]
+fn aws_and_sst_segments() {
+    let dir = std::env::temp_dir().join("dotrig-sl-aws");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let d = dir.to_str().unwrap();
+    // aws: yellow(33) "aws:prod 12m" ; sst dim "sst:mystage"
+    let expected = format!(
+        "\u{1b}[2mSonnet 4.6\u{1b}[0m {d} \u{1b}[33maws:prod 12m\u{1b}[0m \u{1b}[2msst:mystage\u{1b}[0m"
+    );
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["agent", "statusline"])
+        .env("CLAUDE_STATUSLINE_NO_PR", "1")
+        .env("CLAUDE_STATUSLINE_NO_CTX", "1")
+        .env("AWS_PROFILE_PRETTY", "prod")
+        .env("AWS_PROMPT_EXPIRY", "12m")
+        .env("SST_STAGE", "mystage")
+        .env("USER", "someoneelse")
+        .write_stdin(input(d))
+        .assert()
+        .success()
+        .stdout(expected);
+}
+
+#[test]
+fn git_segment_in_repo() {
+    let dir = std::env::temp_dir().join("dotrig-sl-git");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for args in [
+        ["init", "-q", "-b", "main"].as_slice(),
+        ["config", "user.email", "t@t"].as_slice(),
+        ["config", "user.name", "t"].as_slice(),
+    ] {
+        std::process::Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+    }
+    std::fs::write(dir.join("f"), "x").unwrap();
+    std::process::Command::new("git")
+        .args(["add", "-A"])
+        .current_dir(&dir)
+        .status()
+        .unwrap();
+    std::process::Command::new("git")
+        .args(["commit", "-qm", "i"])
+        .current_dir(&dir)
+        .status()
+        .unwrap();
+    let d = dir.to_str().unwrap();
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["agent", "statusline"])
+        .env("CLAUDE_STATUSLINE_NO_PR", "1")
+        .env("CLAUDE_STATUSLINE_NO_CTX", "1")
+        .env_remove("AWS_PROFILE_PRETTY")
+        .env_remove("SST_STAGE")
+        .write_stdin(input(d))
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("(main)"));
+}
