@@ -18,4 +18,13 @@ fn schema_manifest_emits_json_schema() {
         props.get("path_entries").is_some(),
         "schema names path_entries"
     );
+
+    let defs = v.get("definitions").or_else(|| v.get("$defs")).unwrap();
+    let path_source = defs["PathEntry"]["properties"]["source"]["description"]
+        .as_str()
+        .expect("PathEntry.source has a description");
+    assert!(
+        path_source.contains("absolute") && path_source.contains("$HOME"),
+        "PathEntry.source self-documents external sources, got: {path_source}"
+    );
 }
