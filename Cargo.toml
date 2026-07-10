@@ -1,6 +1,6 @@
 [package]
 name = "dotrig"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "Workstation + agent control plane: canonical repo layout, Claude Code statusline, agent-shell token-hygiene hooks, AWS SSO helpers, and manifest-driven chezmoi symlink generation."
 license = "MIT"
@@ -29,3 +29,8 @@ chrono = "0.4"
 [dev-dependencies]
 assert_cmd = "2"
 predicates = "3"
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
