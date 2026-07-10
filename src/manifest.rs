@@ -19,9 +19,12 @@ pub struct Manifest {
     /// existing manifest keeps rendering byte-identical templates.
     #[serde(default)]
     pub links: Links,
-    /// Skills symlinked into ~/.codex/skills.
+    /// Skills symlinked into ~/.codex/skills. Each entry is either a bare
+    /// skill name (source defaults to `<source_root>/skills/<name>`) or a
+    /// `{name, source}` object whose `source` may live outside the chezmoi
+    /// source tree (absolute or `$HOME`/`~`-relative external clone).
     #[serde(default)]
-    pub codex_skills: Vec<String>,
+    pub codex_skills: Vec<CodexSkill>,
     /// Helper binaries symlinked onto PATH (~/.local/bin).
     #[serde(default)]
     pub path_entries: Vec<PathEntry>,
@@ -29,6 +32,44 @@ pub struct Manifest {
     /// leak-lint publish surface. Empty until a repo is ready to receive them.
     #[serde(default)]
     pub skill_destinations: BTreeMap<String, SkillDestination>,
+}
+
+/// A `codex_skills` entry: a bare name, or a `{name, source}` object that can
+/// point at a source outside the chezmoi source tree.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum CodexSkill {
+    Name(String),
+    Entry(SkillEntry),
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkillEntry {
+    /// Symlink basename: symlink_<name>.tmpl.
+    pub name: String,
+    /// Where the skill lives. Repo-relative (from the chezmoi source root),
+    /// absolute (`/…`), or `$HOME`/`~`-relative (`~/…`, an external clone).
+    /// Omit to default to `<source_root>/skills/<name>`.
+    #[serde(default)]
+    pub source: Option<String>,
+}
+
+impl CodexSkill {
+    /// Symlink basename this entry maps to.
+    pub fn name(&self) -> &str {
+        match self {
+            CodexSkill::Name(n) => n,
+            CodexSkill::Entry(e) => &e.name,
+        }
+    }
+    /// Explicit source override, if any.
+    pub fn source(&self) -> Option<&str> {
+        match self {
+            CodexSkill::Name(_) => None,
+            CodexSkill::Entry(e) => e.source.as_deref(),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
