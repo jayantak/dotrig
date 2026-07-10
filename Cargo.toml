@@ -1,6 +1,6 @@
 [package]
 name = "dotrig"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 description = "Workstation + agent control plane: canonical repo layout, Claude Code statusline, agent-shell token-hygiene hooks, AWS SSO helpers, and manifest-driven chezmoi symlink generation."
 license = "MIT"

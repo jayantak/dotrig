@@ -1,7 +1,7 @@
 //! Port of dotfiles-sync-agent-links: generate chezmoi symlink templates from
 //! agents-source/manifest.json. Output content + drift report are byte-identical
 //! to the Python helper; error text is upgraded but still exits non-zero.
-use crate::manifest::{Links, Manifest};
+use crate::manifest::{CodexSkill, Links, Manifest};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -38,25 +38,68 @@ fn dedup(items: &[String], label: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// Resolve a skill entry to (on-disk dir to validate, template body to write).
+/// An entry with no `source` keeps today's in-tree default, byte-identical. An
+/// explicit `source` is repo-relative (rendered under `.chezmoi.sourceDir`),
+/// absolute (rendered literally), or `$HOME`/`~`-relative (rendered under
+/// `.chezmoi.homeDir`, for an external clone outside the source tree).
+fn resolve_skill(root: &Path, links: &Links, entry: &CodexSkill) -> (PathBuf, String) {
+    match entry.source() {
+        None => {
+            let name = entry.name();
+            let check = root.join(&links.source_root).join("skills").join(name);
+            let body = format!(
+                "{{{{ .chezmoi.sourceDir }}}}/{}/skills/{name}\n",
+                links.source_root
+            );
+            (check, body)
+        }
+        Some(src) => {
+            if let Some(rest) = src
+                .strip_prefix("~/")
+                .or_else(|| src.strip_prefix("$HOME/"))
+            {
+                let home = std::env::var("HOME").unwrap_or_default();
+                (
+                    PathBuf::from(home).join(rest),
+                    format!("{{{{ .chezmoi.homeDir }}}}/{rest}\n"),
+                )
+            } else if src.starts_with('/') {
+                (PathBuf::from(src), format!("{src}\n"))
+            } else {
+                (
+                    root.join(src),
+                    format!("{{{{ .chezmoi.sourceDir }}}}/{src}\n"),
+                )
+            }
+        }
+    }
+}
+
 /// Map of expected target file -> exact content.
 pub fn expected(root: &Path, m: &Manifest) -> Result<BTreeMap<PathBuf, String>, String> {
     let mut exp = BTreeMap::new();
 
-    for skill in dedup(&m.codex_skills, "codex skill")? {
-        let source = root.join(&m.links.source_root).join("skills").join(&skill);
-        if !source.is_dir() {
-            return Err(format!("listed skill does not exist: {}", source.display()));
+    let skill_names: Vec<String> = m
+        .codex_skills
+        .iter()
+        .map(|s| s.name().to_string())
+        .collect();
+    if skill_names.iter().any(|n| n.is_empty()) {
+        return Err("codex_skills entries must include name".to_string());
+    }
+    dedup(&skill_names, "codex skill")?;
+
+    for entry in &m.codex_skills {
+        let name = entry.name();
+        let (check, body) = resolve_skill(root, &m.links, entry);
+        if !check.is_dir() {
+            return Err(format!("listed skill does not exist: {}", check.display()));
         }
         let target = root
             .join(&m.links.skills_target)
-            .join(format!("symlink_{skill}.tmpl"));
-        exp.insert(
-            target,
-            format!(
-                "{{{{ .chezmoi.sourceDir }}}}/{}/skills/{skill}\n",
-                m.links.source_root
-            ),
-        );
+            .join(format!("symlink_{name}.tmpl"));
+        exp.insert(target, body);
     }
 
     let names: Vec<String> = m.path_entries.iter().map(|e| e.name.clone()).collect();
