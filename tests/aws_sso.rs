@@ -10,7 +10,7 @@ fn missing_profile_is_usage_error() {
         .failure()
         .code(1)
         .stderr(predicates::str::contains(
-            "Usage: aws-use-sso <profile-name>",
+            "Usage: dotrig aws sso <profile-name>",
         ));
 }
 

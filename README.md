@@ -112,8 +112,6 @@ minor, and a shape break bumps `version`.
 | 3 | A drift/validation check found a mismatch (a non-crash "no"). |
 | 4 | A required external tool (chezmoi, git, aws) was missing or failed. |
 
-## License & attribution
+## License
 
-MIT — see [`LICENSE`](LICENSE). `aws sso` is a Rust port of
-[jordangarrison/aws-use-sso](https://github.com/jordangarrison/aws-use-sso);
-see [`THIRD_PARTY.md`](THIRD_PARTY.md).
+MIT — see [`LICENSE`](LICENSE).

@@ -1,8 +1,5 @@
-//! Port of aws-use-sso: refresh per-profile AWS SSO creds and print the creds
-//! file path on stdout (caller sources it). Status → stderr.
-//!
-//! Vendored from https://github.com/jordangarrison/aws-use-sso (MIT) and
-//! extended locally; behavior preserved.
+//! Refresh per-profile AWS SSO creds and print the creds file path on stdout
+//! (caller sources it). Status → stderr.
 use chrono::{DateTime, Utc};
 use std::path::PathBuf;
 use std::process::Command;
@@ -81,7 +78,7 @@ fn export(profile: &str, creds: &PathBuf, legacy: &PathBuf) -> bool {
 
 pub fn run(profile: Option<String>) -> i32 {
     let Some(profile) = profile.filter(|p| !p.is_empty()) else {
-        eprintln!("Usage: aws-use-sso <profile-name>");
+        eprintln!("Usage: {} aws sso <profile-name>", crate::prog::name());
         return crate::exit::ERR;
     };
     let creds = home().join(".aws").join(format!("sso-creds-{profile}.sh"));
@@ -103,11 +100,17 @@ pub fn run(profile: Option<String>) -> i32 {
     }
     let login = login.status();
     if login.map(|s| !s.success()).unwrap_or(true) {
-        eprintln!("aws-use-sso: `aws sso login` failed for {profile}");
+        eprintln!(
+            "{} aws sso: `aws sso login` failed for {profile}",
+            crate::prog::name()
+        );
         return crate::exit::EXTERNAL;
     }
     if !export(&profile, &creds, &legacy) {
-        eprintln!("aws-use-sso: export-credentials failed after login");
+        eprintln!(
+            "{} aws sso: export-credentials failed after login",
+            crate::prog::name()
+        );
         return crate::exit::EXTERNAL;
     }
     eprintln!("✅ Credentials exported to {}", creds.display());
