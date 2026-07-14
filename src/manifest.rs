@@ -25,7 +25,9 @@ pub struct Manifest {
     /// source tree (absolute or `$HOME`/`~`-relative external clone).
     #[serde(default)]
     pub codex_skills: Vec<CodexSkill>,
-    /// Helper binaries symlinked onto PATH (~/.local/bin).
+    /// Helper binaries symlinked onto PATH (~/.local/bin). Each `{name, source}`
+    /// entry's `source` is repo-relative by default, or may live outside the
+    /// chezmoi source tree (absolute or `$HOME`/`~`-relative external clone).
     #[serde(default)]
     pub path_entries: Vec<PathEntry>,
     /// Public satellite repos each named skill is projected into. Drives the
@@ -127,7 +129,10 @@ impl Default for Links {
 pub struct PathEntry {
     /// Symlink basename: symlink_<name>.tmpl.
     pub name: String,
-    /// Repo-relative path to the real file (from the chezmoi source root).
+    /// Where the real file lives. Repo-relative (from the chezmoi source root,
+    /// the default and byte-identical to prior manifests), absolute (`/…`), or
+    /// `$HOME`/`~`-relative (`~/…`, a file in an external clone outside the
+    /// source tree).
     pub source: String,
 }
 

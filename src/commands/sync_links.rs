@@ -38,11 +38,34 @@ fn dedup(items: &[String], label: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// Resolve an explicit `source` string (shared by skill and PATH entries) to
+/// (on-disk path to validate, template body to write). Absolute → literal;
+/// `~/`|`$HOME/` → rendered under `.chezmoi.homeDir` (an external clone outside
+/// the source tree); else repo-relative → rendered under `.chezmoi.sourceDir`
+/// (byte-identical to the in-tree default).
+fn resolve_source(root: &Path, src: &str) -> (PathBuf, String) {
+    if let Some(rest) = src
+        .strip_prefix("~/")
+        .or_else(|| src.strip_prefix("$HOME/"))
+    {
+        let home = std::env::var("HOME").unwrap_or_default();
+        (
+            PathBuf::from(home).join(rest),
+            format!("{{{{ .chezmoi.homeDir }}}}/{rest}\n"),
+        )
+    } else if src.starts_with('/') {
+        (PathBuf::from(src), format!("{src}\n"))
+    } else {
+        (
+            root.join(src),
+            format!("{{{{ .chezmoi.sourceDir }}}}/{src}\n"),
+        )
+    }
+}
+
 /// Resolve a skill entry to (on-disk dir to validate, template body to write).
 /// An entry with no `source` keeps today's in-tree default, byte-identical. An
-/// explicit `source` is repo-relative (rendered under `.chezmoi.sourceDir`),
-/// absolute (rendered literally), or `$HOME`/`~`-relative (rendered under
-/// `.chezmoi.homeDir`, for an external clone outside the source tree).
+/// explicit `source` resolves via [`resolve_source`].
 fn resolve_skill(root: &Path, links: &Links, entry: &CodexSkill) -> (PathBuf, String) {
     match entry.source() {
         None => {
@@ -54,25 +77,7 @@ fn resolve_skill(root: &Path, links: &Links, entry: &CodexSkill) -> (PathBuf, St
             );
             (check, body)
         }
-        Some(src) => {
-            if let Some(rest) = src
-                .strip_prefix("~/")
-                .or_else(|| src.strip_prefix("$HOME/"))
-            {
-                let home = std::env::var("HOME").unwrap_or_default();
-                (
-                    PathBuf::from(home).join(rest),
-                    format!("{{{{ .chezmoi.homeDir }}}}/{rest}\n"),
-                )
-            } else if src.starts_with('/') {
-                (PathBuf::from(src), format!("{src}\n"))
-            } else {
-                (
-                    root.join(src),
-                    format!("{{{{ .chezmoi.sourceDir }}}}/{src}\n"),
-                )
-            }
-        }
+        Some(src) => resolve_source(root, src),
     }
 }
 
@@ -112,20 +117,17 @@ pub fn expected(root: &Path, m: &Manifest) -> Result<BTreeMap<PathBuf, String>, 
         if entry.source.is_empty() {
             return Err(format!("path entry {} is missing source", entry.name));
         }
-        let source = root.join(&entry.source);
-        if !source.exists() {
+        let (check, body) = resolve_source(root, &entry.source);
+        if !check.exists() {
             return Err(format!(
                 "listed path entry source does not exist: {}",
-                source.display()
+                check.display()
             ));
         }
         let target = root
             .join(&m.links.bin_target)
             .join(format!("symlink_{}.tmpl", entry.name));
-        exp.insert(
-            target,
-            format!("{{{{ .chezmoi.sourceDir }}}}/{}\n", entry.source),
-        );
+        exp.insert(target, body);
     }
 
     Ok(exp)

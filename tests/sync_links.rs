@@ -181,6 +181,104 @@ fn missing_external_source_errors() {
 }
 
 #[test]
+fn external_home_path_entry_generates_home_template() {
+    let tmp = std::env::temp_dir().join("dotrig-synclinks-pathhome");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    fake_root(&tmp);
+
+    // An extracted helper binary living in an external clone reached via $HOME.
+    let home = tmp.join("home");
+    fs::create_dir_all(home.join("clones/vaultmem/target/release")).unwrap();
+    fs::write(
+        home.join("clones/vaultmem/target/release/vaultmem"),
+        "#!/bin/sh\n",
+    )
+    .unwrap();
+    fs::write(
+        tmp.join("agents-source/manifest.json"),
+        r#"{"codex_skills":["demo-skill"],"path_entries":[{"name":"demo-helper","source":"agents-source/bin/demo-helper"},{"name":"vaultmem","source":"~/clones/vaultmem/target/release/vaultmem"}]}"#,
+    )
+    .unwrap();
+
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["dots", "sync-links"])
+        .env("RIG_SYNC_ROOT", &tmp)
+        .env("HOME", &home)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(
+            "wrote dot_local/bin/symlink_vaultmem.tmpl",
+        ));
+
+    // In-tree entry stays byte-identical alongside the external one.
+    let in_tree = fs::read_to_string(tmp.join("dot_local/bin/symlink_demo-helper.tmpl")).unwrap();
+    assert_eq!(
+        in_tree,
+        "{{ .chezmoi.sourceDir }}/agents-source/bin/demo-helper\n"
+    );
+    let external = fs::read_to_string(tmp.join("dot_local/bin/symlink_vaultmem.tmpl")).unwrap();
+    assert_eq!(
+        external,
+        "{{ .chezmoi.homeDir }}/clones/vaultmem/target/release/vaultmem\n"
+    );
+}
+
+#[test]
+fn external_absolute_path_entry_generates_literal_template() {
+    let tmp = std::env::temp_dir().join("dotrig-synclinks-pathabs");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    fake_root(&tmp);
+
+    let abs = tmp.join("opt/vaultmem/vaultmem");
+    fs::create_dir_all(abs.parent().unwrap()).unwrap();
+    fs::write(&abs, "#!/bin/sh\n").unwrap();
+    fs::write(
+        tmp.join("agents-source/manifest.json"),
+        format!(
+            r#"{{"codex_skills":[],"path_entries":[{{"name":"vaultmem","source":"{}"}}]}}"#,
+            abs.display()
+        ),
+    )
+    .unwrap();
+
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["dots", "sync-links"])
+        .env("RIG_SYNC_ROOT", &tmp)
+        .assert()
+        .success();
+
+    let external = fs::read_to_string(tmp.join("dot_local/bin/symlink_vaultmem.tmpl")).unwrap();
+    assert_eq!(external, format!("{}\n", abs.display()));
+}
+
+#[test]
+fn missing_external_path_entry_errors() {
+    let tmp = std::env::temp_dir().join("dotrig-synclinks-pathmissing");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    fake_root(&tmp);
+    fs::write(
+        tmp.join("agents-source/manifest.json"),
+        r#"{"codex_skills":[],"path_entries":[{"name":"ghost","source":"~/nope/bin/ghost"}]}"#,
+    )
+    .unwrap();
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["dots", "sync-links", "--check"])
+        .env("RIG_SYNC_ROOT", &tmp)
+        .env("HOME", tmp.join("home"))
+        .assert()
+        .failure()
+        .stderr(predicates::str::contains(
+            "listed path entry source does not exist",
+        ));
+}
+
+#[test]
 fn missing_skill_dir_errors() {
     let tmp = std::env::temp_dir().join("dotrig-synclinks-badskill");
     let _ = fs::remove_dir_all(&tmp);
