@@ -38,7 +38,9 @@ dotrig dots commit [msg] [--no-push] [--dry-run]   # commit + push chezmoi sourc
 dotrig dots schema <target>           # dump the JSON Schema for a config file
 ```
 
-Run `dotrig --help` or `dotrig <group> --help` for the authoritative list.
+Run `dotrig --help` or `dotrig <group> --help` for the authoritative list, or
+see [`docs/commands.md`](docs/commands.md) for the full per-subcommand
+reference (flags, environment gating, exit codes).
 
 ## Environment contract
 
@@ -111,6 +113,12 @@ minor, and a shape break bumps `version`.
 | 2 | Bad usage / invalid arguments. |
 | 3 | A drift/validation check found a mismatch (a non-crash "no"). |
 | 4 | A required external tool (chezmoi, git, aws) was missing or failed. |
+
+## Contributing
+
+Working on dotrig itself (build/test/validate commands, module layout,
+release process)? See [`AGENTS.md`](AGENTS.md) and
+[`docs/architecture.md`](docs/architecture.md).
 
 ## License
 
