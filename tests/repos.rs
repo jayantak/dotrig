@@ -136,3 +136,45 @@ fn clone_is_noop_when_already_present() {
         .success()
         .stdout(predicates::str::contains("github.com/example/widgets"));
 }
+
+/// Run `repos clone <spec>` against a fake `git` that records its arguments.
+fn clone_args(name: &str, spec: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = fresh(name);
+    let bin = tmp.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    let log = tmp.join("git.args");
+    let git = bin.join("git");
+    fs::write(
+        &git,
+        format!("#!/bin/sh\necho \"$@\" > '{}'\n", log.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["repos", "clone", spec])
+        .env("DEV_DIR", tmp.join("dev"))
+        .env("PATH", &bin)
+        .assert()
+        .success();
+    fs::read_to_string(log).unwrap()
+}
+
+#[test]
+fn clone_keeps_an_ssh_url() {
+    let args = clone_args("dotrig-repos-clone-ssh", "git@github.com:acme/widgets");
+    assert!(
+        args.starts_with("clone git@github.com:acme/widgets "),
+        "{args}"
+    );
+}
+
+#[test]
+fn clone_expands_shorthand_to_https() {
+    let args = clone_args("dotrig-repos-clone-shorthand", "acme/widgets");
+    assert!(
+        args.starts_with("clone https://github.com/acme/widgets.git "),
+        "{args}"
+    );
+}

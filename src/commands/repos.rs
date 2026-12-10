@@ -255,9 +255,16 @@ pub fn clone(spec: &str) -> i32 {
         }
     }
 
+    // A full URL clones as given, so an SSH remote keeps SSH auth; only the
+    // `owner/repo` shorthand needs a URL built for it.
+    let url = if spec.contains(':') || spec.contains('@') {
+        spec.trim().to_string()
+    } else {
+        coords.https_url()
+    };
     let status = Command::new("git")
         .arg("clone")
-        .arg(coords.https_url())
+        .arg(&url)
         .arg(&target)
         .status();
     match status {
@@ -268,9 +275,8 @@ pub fn clone(spec: &str) -> i32 {
         }
         _ => {
             eprintln!(
-                "{} repos clone: git clone failed for {}",
+                "{} repos clone: git clone failed for {url}",
                 crate::prog::name(),
-                coords.https_url()
             );
             crate::exit::EXTERNAL
         }
