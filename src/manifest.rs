@@ -51,7 +51,7 @@ pub enum CodexSkill {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SkillEntry {
-    /// Symlink basename: symlink_<name>.tmpl.
+    /// Symlink basename: `symlink_<name>.tmpl`.
     pub name: String,
     /// Where the skill lives. Repo-relative (from the chezmoi source root),
     /// absolute (`/…`), or `$HOME`/`~`-relative (`~/…`, an external clone).
@@ -130,7 +130,7 @@ impl Default for Links {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PathEntry {
-    /// Symlink basename: symlink_<name>.tmpl.
+    /// Symlink basename: `symlink_<name>.tmpl`.
     pub name: String,
     /// Where the real file lives. Repo-relative (from the chezmoi source root,
     /// the default and byte-identical to prior manifests), absolute (`/…`), or

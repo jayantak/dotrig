@@ -108,7 +108,7 @@ pub enum ReposCmd {
         /// Repo name, `owner/repo`, or a unique fragment.
         query: String,
     },
-    /// Clone a repo into $DEV_DIR/<host>/<owner>/<repo> and seed zoxide.
+    /// Clone a repo into `$DEV_DIR/<host>/<owner>/<repo>` and seed zoxide.
     Clone {
         /// Clone URL (https / ssh) or `owner/repo` shorthand.
         url: String,

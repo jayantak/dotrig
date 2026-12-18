@@ -22,10 +22,11 @@ cargo build
 cargo test                              # unit tests (src/**) + integration tests (tests/*.rs)
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
+RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 ```
 
-All four run in CI (`.github/workflows/ci.yml`) on `ubuntu-latest` and
-`macos-latest`. Run all four locally before opening a PR — CI is the bar, not
+All five run in CI (`.github/workflows/ci.yml`) on `ubuntu-latest` and
+`macos-latest`. Run all five locally before pushing — CI is the bar, not
 a suggestion.
 
 ## Command surface — where to look

@@ -17,3 +17,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      - name: cargo doc (warnings are errors)
+        run: cargo doc --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings

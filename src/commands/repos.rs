@@ -1,5 +1,5 @@
 //! `rig repos` — standardized codebase layout under $DEV_DIR
-//! (default ~/src), forge-mirrored as <host>/<owner>/<repo>.
+//! (default ~/src), forge-mirrored as `<host>/<owner>/<repo>`.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
