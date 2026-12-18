@@ -15,6 +15,10 @@ downstream binary (e.g. a private `rig` that adds FloSports-specific
 subcommands) can compose dotrig's `Commands`/`dispatch_*` exports alongside
 its own — see the doc comment at the top of [`src/lib.rs`](src/lib.rs).
 
+**Start with [`ROADMAP.md`](ROADMAP.md)** (status, decisions waiting on Jay,
+next steps) and [`CHANGELOG.md`](CHANGELOG.md) (what's on `main` but not yet
+released). Update both when you change behavior.
+
 ## Build, test, validate
 
 ```sh
