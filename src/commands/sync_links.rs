@@ -179,25 +179,42 @@ fn rel(root: &Path, p: &Path) -> String {
     p.strip_prefix(root).unwrap_or(p).display().to_string()
 }
 
-/// Compute drift for `doctor`/`validate` reuse: (out-of-date paths, stale paths).
-/// Returns Err(message) on manifest/expected errors (mirrors the helper's failures).
-pub fn drift(root: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
+/// What a sync would do: every expected template, plus which of them are out
+/// of date and which generated files are stale.
+struct Plan {
+    expected: BTreeMap<PathBuf, String>,
+    changed: Vec<PathBuf>,
+    stale: Vec<PathBuf>,
+}
+
+fn plan(root: &Path) -> Result<Plan, String> {
     let manifest_path = root.join("agents-source").join("manifest.json");
     let manifest = Manifest::load(&manifest_path)?;
-    let exp = expected(root, &manifest)?;
-    let exp_paths: BTreeSet<PathBuf> = exp.keys().cloned().collect();
+    let expected = expected(root, &manifest)?;
+    let exp_paths: BTreeSet<PathBuf> = expected.keys().cloned().collect();
     let stale: Vec<PathBuf> = generated(root, &manifest.links)
         .difference(&exp_paths)
         .cloned()
         .collect();
-    let mut changed: Vec<PathBuf> = Vec::new();
-    for (path, content) in &exp {
-        if std::fs::read_to_string(path).ok().as_deref() != Some(content.as_str()) {
-            changed.push(path.clone());
-        }
-    }
-    changed.sort();
-    Ok((changed, stale))
+    // BTreeMap iterates in path order, so `changed` comes out sorted.
+    let changed: Vec<PathBuf> = expected
+        .iter()
+        .filter(|(path, content)| {
+            std::fs::read_to_string(path).ok().as_deref() != Some(content.as_str())
+        })
+        .map(|(path, _)| path.clone())
+        .collect();
+    Ok(Plan {
+        expected,
+        changed,
+        stale,
+    })
+}
+
+/// Compute drift for `doctor`/`validate` reuse: (out-of-date paths, stale paths).
+/// Returns Err(message) on manifest/expected errors (mirrors the helper's failures).
+pub fn drift(root: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf>), String> {
+    plan(root).map(|p| (p.changed, p.stale))
 }
 
 pub fn run(check: bool) -> i32 {
@@ -205,35 +222,17 @@ pub fn run(check: bool) -> i32 {
         Ok(r) => r,
         Err(c) => return c,
     };
-    let manifest_path = root.join("agents-source").join("manifest.json");
-    let manifest = match Manifest::load(&manifest_path) {
-        Ok(m) => m,
+    let Plan {
+        expected: exp,
+        changed,
+        stale,
+    } = match plan(&root) {
+        Ok(p) => p,
         Err(msg) => {
             eprintln!("{msg}");
             return crate::exit::ERR;
         }
     };
-    let exp = match expected(&root, &manifest) {
-        Ok(e) => e,
-        Err(msg) => {
-            eprintln!("{msg}");
-            return crate::exit::ERR;
-        }
-    };
-    let exp_paths: BTreeSet<PathBuf> = exp.keys().cloned().collect();
-    let stale: BTreeSet<PathBuf> = generated(&root, &manifest.links)
-        .difference(&exp_paths)
-        .cloned()
-        .collect();
-
-    let mut changed: Vec<PathBuf> = Vec::new();
-    for (path, content) in &exp {
-        let cur = std::fs::read_to_string(path).ok();
-        if cur.as_deref() != Some(content.as_str()) {
-            changed.push(path.clone());
-        }
-    }
-    changed.sort();
 
     if check {
         for p in &changed {
@@ -249,22 +248,19 @@ pub fn run(check: bool) -> i32 {
         };
     }
 
-    for (path, content) in &exp {
-        let cur = std::fs::read_to_string(path).ok();
-        if cur.as_deref() != Some(content.as_str()) {
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            if std::fs::write(path, content).is_err() {
-                eprintln!(
-                    "{} dots sync-links: failed to write {}",
-                    crate::prog::name(),
-                    rel(&root, path)
-                );
-                return crate::exit::ERR;
-            }
-            println!("wrote {}", rel(&root, path));
+    for path in &changed {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
         }
+        if std::fs::write(path, &exp[path]).is_err() {
+            eprintln!(
+                "{} dots sync-links: failed to write {}",
+                crate::prog::name(),
+                rel(&root, path)
+            );
+            return crate::exit::ERR;
+        }
+        println!("wrote {}", rel(&root, path));
     }
     for p in &stale {
         if std::fs::remove_file(p).is_err() {
