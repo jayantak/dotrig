@@ -217,3 +217,30 @@ fn path_resolves_full_host_slug() {
         .success()
         .stdout(predicates::str::contains("github.com/acme/frontend"));
 }
+
+#[test]
+fn list_json_keeps_path_order_across_many_repos() {
+    let tmp = fresh("dotrig-repos-list-json-order");
+    let mut want = Vec::new();
+    for i in 0..25 {
+        let rel = format!("github.com/owner{:02}/repo{:02}", i % 7, i);
+        fs::create_dir_all(tmp.join(&rel).join(".git")).unwrap();
+        want.push(tmp.join(&rel).display().to_string());
+    }
+    want.sort();
+    let out = Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["repos", "list", "--json"])
+        .env("DEV_DIR", &tmp)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let rows: Vec<serde_json::Value> = serde_json::from_slice(&out).unwrap();
+    let got: Vec<String> = rows
+        .iter()
+        .map(|r| r["path"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(got, want);
+}

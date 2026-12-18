@@ -207,25 +207,45 @@ pub fn where_root() -> i32 {
     crate::exit::OK
 }
 
+/// One `repos list --json` row. Runs two `git` commands, so it's the slow part.
+fn json_row(e: &RepoEntry) -> serde_json::Value {
+    let remote = git_out(&e.path, &["remote", "get-url", "origin"]);
+    let dirty = !git_out(&e.path, &["status", "--porcelain"]).is_empty();
+    serde_json::json!({
+        "path": e.path.display().to_string(),
+        "host": e.host,
+        "owner": e.owner,
+        "repo": e.repo,
+        "remote": remote,
+        "dirty": dirty,
+    })
+}
+
+/// Build every row on a few threads (`git status` on a big repo can take a
+/// while, and `$DEV_DIR` can hold dozens), keeping `entries` order.
+fn json_rows(entries: &[RepoEntry]) -> Vec<serde_json::Value> {
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        .clamp(1, 8);
+    let chunk = entries.len().div_ceil(workers).max(1);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = entries
+            .chunks(chunk)
+            .map(|part| scope.spawn(move || part.iter().map(json_row).collect::<Vec<_>>()))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect()
+    })
+}
+
 /// `rig repos list [--json]`.
 pub fn list(json: bool) -> i32 {
     let entries = discover(&dev_dir());
     if json {
-        let arr: Vec<serde_json::Value> = entries
-            .iter()
-            .map(|e| {
-                let remote = git_out(&e.path, &["remote", "get-url", "origin"]);
-                let dirty = !git_out(&e.path, &["status", "--porcelain"]).is_empty();
-                serde_json::json!({
-                    "path": e.path.display().to_string(),
-                    "host": e.host,
-                    "owner": e.owner,
-                    "repo": e.repo,
-                    "remote": remote,
-                    "dirty": dirty,
-                })
-            })
-            .collect();
+        let arr = json_rows(&entries);
         println!("{}", serde_json::to_string_pretty(&arr).unwrap_or_default());
     } else {
         for e in &entries {
