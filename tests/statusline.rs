@@ -92,3 +92,40 @@ fn git_segment_in_repo() {
         .success()
         .stdout(predicates::str::contains("(main)"));
 }
+
+#[test]
+fn ctx_segment_from_transcript() {
+    let dir = std::env::temp_dir().join("dotrig-sl-ctx");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let transcript = dir.join("t.jsonl");
+    std::fs::write(
+        &transcript,
+        concat!(
+            r#"{"type":"assistant","message":{"usage":{"input_tokens":1,"cache_read_input_tokens":9000}}}"#,
+            "\n",
+            r#"{"type":"assistant","message":{"usage":{"input_tokens":2000,"cache_creation_input_tokens":1000,"cache_read_input_tokens":42000}}}"#,
+            "\n",
+            r#"{"type":"user","message":{"content":"next"}}"#,
+            "\n"
+        ),
+    )
+    .unwrap();
+    let d = dir.to_str().unwrap();
+    let payload = format!(
+        r#"{{"model":{{"display_name":"Sonnet 4.6","id":"claude-sonnet-4-6"}},"workspace":{{"current_dir":"{d}"}},"transcript_path":"{}"}}"#,
+        transcript.to_str().unwrap()
+    );
+    let expected = format!("\u{1b}[2mSonnet 4.6\u{1b}[0m \u{1b}[39mctx:45k/200k\u{1b}[0m {d}");
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["agent", "statusline"])
+        .env("CLAUDE_STATUSLINE_NO_PR", "1")
+        .env_remove("CLAUDE_STATUSLINE_NO_CTX")
+        .env_remove("AWS_PROFILE_PRETTY")
+        .env_remove("SST_STAGE")
+        .write_stdin(payload)
+        .assert()
+        .success()
+        .stdout(expected);
+}

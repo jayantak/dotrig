@@ -58,6 +58,44 @@ fn which(bin: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Context tokens of the newest assistant turn in a Claude Code JSONL
+/// transcript: input + cache-creation + cache-read tokens of the last
+/// `type: "assistant"` line that carries `message.usage`. Scans from the end,
+/// so a long session's transcript isn't parsed line by line on every render.
+fn last_context_tokens(transcript: &str) -> Option<u64> {
+    transcript.lines().rev().find_map(|line| {
+        if !line.contains("\"assistant\"") {
+            return None;
+        }
+        let j: Value = serde_json::from_str(line).ok()?;
+        if j.get("type").and_then(Value::as_str) != Some("assistant") {
+            return None;
+        }
+        let u = j.get("message")?.get("usage")?;
+        let n = |k: &str| u.get(k).and_then(Value::as_u64).unwrap_or(0);
+        Some(n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens"))
+    })
+}
+
+/// The painted `ctx:<k>k/<limit>` text: red at 80%+, yellow at 60%+.
+fn ctx_text(used: u64, model_id: &str) -> String {
+    let (limit, label) = if model_id.contains("[1m]") || model_id.contains("-1m") {
+        (1_000_000u64, "1M")
+    } else {
+        (200_000u64, "200k")
+    };
+    let k = used / 1000;
+    let pct = used * 100 / limit;
+    let color = if pct >= 80 {
+        "red"
+    } else if pct >= 60 {
+        "yellow"
+    } else {
+        "default"
+    };
+    paint(color, &format!("ctx:{k}k/{label}"))
+}
+
 pub fn run() -> i32 {
     let mut raw = String::new();
     let _ = std::io::stdin().read_to_string(&mut raw);
@@ -140,40 +178,9 @@ pub fn run() -> i32 {
     let want_ctx = std::env::var("CLAUDE_STATUSLINE_NO_CTX").is_err();
     if want_ctx && !transcript.is_empty() {
         if let Ok(text) = std::fs::read_to_string(&transcript) {
-            let mut last: Option<u64> = None;
-            for line in text.lines() {
-                if let Ok(j) = serde_json::from_str::<Value>(line) {
-                    if j.get("type").and_then(Value::as_str) == Some("assistant") {
-                        if let Some(u) = j.get("message").and_then(|m| m.get("usage")) {
-                            let used = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0)
-                                + u.get("cache_creation_input_tokens")
-                                    .and_then(Value::as_u64)
-                                    .unwrap_or(0)
-                                + u.get("cache_read_input_tokens")
-                                    .and_then(Value::as_u64)
-                                    .unwrap_or(0);
-                            last = Some(used);
-                        }
-                    }
-                }
-            }
-            if let Some(used) = last {
+            if let Some(used) = last_context_tokens(&text) {
                 if used > 0 {
-                    let (limit, label) = if model_id.contains("[1m]") || model_id.contains("-1m") {
-                        (1_000_000u64, "1M")
-                    } else {
-                        (200_000u64, "200k")
-                    };
-                    let k = used / 1000;
-                    let pct = used * 100 / limit;
-                    let color = if pct >= 80 {
-                        "red"
-                    } else if pct >= 60 {
-                        "yellow"
-                    } else {
-                        "default"
-                    };
-                    ctx_seg = format!(" {}", paint(color, &format!("ctx:{k}k/{label}")));
+                    ctx_seg = format!(" {}", ctx_text(used, &model_id));
                 }
             }
         }
@@ -195,4 +202,64 @@ pub fn run() -> i32 {
         sst_seg
     );
     crate::exit::OK
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(kind: &str, input: u64, cache_read: u64) -> String {
+        format!(
+            r#"{{"type":"{kind}","message":{{"usage":{{"input_tokens":{input},"cache_creation_input_tokens":0,"cache_read_input_tokens":{cache_read}}}}}}}"#
+        )
+    }
+
+    #[test]
+    fn newest_assistant_usage_wins() {
+        let t = [
+            line("assistant", 10, 1000),
+            line("user", 0, 0),
+            line("assistant", 5, 2000),
+            r#"{"type":"user","message":{"content":"hi"}}"#.to_string(),
+        ]
+        .join("\n");
+        assert_eq!(last_context_tokens(&t), Some(2005));
+    }
+
+    #[test]
+    fn skips_bad_lines_and_assistant_without_usage() {
+        let t = [
+            line("assistant", 1, 1),
+            r#"{"type":"assistant","message":{}}"#.to_string(),
+            "not json \"assistant\"".to_string(),
+        ]
+        .join("\n");
+        assert_eq!(last_context_tokens(&t), Some(2));
+    }
+
+    #[test]
+    fn no_assistant_turn_is_none() {
+        assert_eq!(last_context_tokens(&line("user", 1, 1)), None);
+        assert_eq!(last_context_tokens(""), None);
+    }
+
+    #[test]
+    fn ctx_text_limits_and_colors() {
+        assert_eq!(
+            ctx_text(50_000, "claude-sonnet-4-6"),
+            "\u{1b}[39mctx:50k/200k\u{1b}[0m"
+        );
+        assert_eq!(
+            ctx_text(130_000, "claude-sonnet-4-6"),
+            "\u{1b}[33mctx:130k/200k\u{1b}[0m"
+        );
+        assert_eq!(
+            ctx_text(170_000, "claude-sonnet-4-6"),
+            "\u{1b}[31mctx:170k/200k\u{1b}[0m"
+        );
+        assert_eq!(
+            ctx_text(170_000, "claude-opus-4-6[1m]"),
+            "\u{1b}[39mctx:170k/1M\u{1b}[0m"
+        );
+    }
 }
