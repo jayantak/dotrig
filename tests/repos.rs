@@ -178,3 +178,42 @@ fn clone_expands_shorthand_to_https() {
         "{args}"
     );
 }
+
+#[test]
+fn clone_trims_a_github_browser_url() {
+    let args = clone_args(
+        "dotrig-repos-clone-browser",
+        "https://github.com/acme/widgets/tree/main",
+    );
+    assert!(
+        args.starts_with("clone https://github.com/acme/widgets "),
+        "{args}"
+    );
+    assert!(args.contains("github.com/acme/widgets"), "{args}");
+}
+
+#[test]
+fn clone_refuses_dot_dot_shorthand() {
+    let tmp = fresh("dotrig-repos-clone-dotdot");
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["repos", "clone", "../escape"])
+        .env("DEV_DIR", &tmp)
+        .env("PATH", "/nonexistent")
+        .assert()
+        .code(2)
+        .stderr(predicates::str::contains("unsafe path segment"));
+}
+
+#[test]
+fn path_resolves_full_host_slug() {
+    let tmp = fresh("dotrig-repos-path-slug");
+    fake_dev_dir(&tmp);
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["repos", "path", "github.com/acme/frontend"])
+        .env("DEV_DIR", &tmp)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains("github.com/acme/frontend"));
+}

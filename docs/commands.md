@@ -39,7 +39,8 @@ Resolves `query` to exactly one absolute repo path, for shelling into
 `cd $(dotrig repos path <query>)`. Two match tiers, first non-empty tier
 wins:
 
-1. **Exact**: `query` equals the repo's bare name, or its `owner/repo`.
+1. **Exact**: `query` equals the repo's bare name, its `owner/repo`, or its
+   full `host/owner/repo` slug (as `repos list` prints it).
 2. **Fuzzy**: `query` is a substring of `owner/repo` or of the repo name.
 
 | Matches | Behavior | Exit |
@@ -60,6 +61,17 @@ Accepted spec forms (see `parse_clone_url` in
 - `ssh://git@host/owner/repo(.git)`
 - scp-like `git@host:owner/repo(.git)`
 - bare `owner/repo` — assumes `github.com`
+- a browser URL: `https://github.com/owner/repo/tree/main/…` keeps the first
+  two path segments (GitHub repos are always `owner/repo`), and a GitLab
+  `…/repo/-/blob/…` URL drops everything from the `-` segment on. A query or
+  fragment is ignored. The trimmed URL is what gets cloned.
+
+Full URLs otherwise clone exactly as given (an SSH URL keeps SSH auth); only
+the shorthand is expanded to `https://github.com/owner/repo.git`. A spec whose
+host, owner or repo would be empty, `.`, `..` or contain `\` is refused
+(`USAGE`), so a spec can never write outside `$DEV_DIR`. For nested GitLab
+groups (`grp/sub/proj`) only the first and last segments name the directory
+(`<host>/grp/proj`).
 
 If the target directory already has a `.git` entry, clone is a no-op (prints
 the existing path, still `OK`) — safe to call repeatedly. On a fresh clone it
@@ -68,7 +80,7 @@ is silently ignored.
 
 | Failure | Exit |
 |---|---|
-| Spec doesn't parse | `USAGE` |
+| Spec doesn't parse, or has an unsafe segment | `USAGE` |
 | Can't create the parent directory | `ERR` |
 | `git clone` fails | `EXTERNAL` |
 

@@ -36,18 +36,49 @@ impl Coords {
 /// Parse a clone URL or `owner/repo` shorthand into forge coordinates.
 /// Supports: `https://host/owner/repo(.git)`, `ssh://git@host/owner/repo(.git)`,
 /// scp-like `git@host:owner/repo(.git)`, and bare `owner/repo` (assumes github.com).
+/// A browser URL is accepted too: `https://github.com/owner/repo/tree/main`
+/// (GitHub repos are always the first two path segments) and GitLab's
+/// `…/repo/-/blob/…` (everything from the `-` segment on is dropped).
 pub fn parse_clone_url(input: &str) -> Result<Coords, String> {
+    parse(input).map(|p| p.coords)
+}
+
+/// [`parse_clone_url`] plus, for a browser URL, the URL trimmed to the repo
+/// itself (what `git clone` needs).
+struct Parsed {
+    coords: Coords,
+    trimmed_url: Option<String>,
+}
+
+/// A path segment that would escape or alias the `$DEV_DIR` layout.
+fn unsafe_segment(seg: &str) -> bool {
+    seg.is_empty() || seg == "." || seg == ".." || seg.contains('\\')
+}
+
+fn parse(input: &str) -> Result<Parsed, String> {
     let s = input.trim();
     let strip_git = |p: &str| p.strip_suffix(".git").unwrap_or(p).to_string();
+    let checked = |c: Coords| -> Result<Coords, String> {
+        if [&c.host, &c.owner, &c.repo]
+            .iter()
+            .any(|seg| unsafe_segment(seg))
+        {
+            return Err(format!("unsafe path segment in repo spec: {input}"));
+        }
+        Ok(c)
+    };
 
     // Bare `owner/repo` shorthand: no scheme, no `@`, no `:`.
     if !s.contains("://") && !s.contains('@') && !s.contains(':') {
         let parts: Vec<&str> = s.split('/').filter(|p| !p.is_empty()).collect();
         if parts.len() == 2 {
-            return Ok(Coords {
-                host: "github.com".to_string(),
-                owner: parts[0].to_string(),
-                repo: strip_git(parts[1]),
+            return Ok(Parsed {
+                coords: checked(Coords {
+                    host: "github.com".to_string(),
+                    owner: parts[0].to_string(),
+                    repo: strip_git(parts[1]),
+                })?,
+                trimmed_url: None,
             });
         }
         return Err(format!("cannot parse repo spec: {input}"));
@@ -62,6 +93,8 @@ pub fn parse_clone_url(input: &str) -> Result<Coords, String> {
     } else {
         s.to_string()
     };
+    // A browser URL may carry a query or fragment.
+    let rest = rest.split(['?', '#']).next().unwrap_or("").to_string();
     // Drop any leading `user@` left over from ssh:// forms.
     let rest = rest.rsplit('@').next().unwrap_or(&rest).to_string();
 
@@ -70,9 +103,35 @@ pub fn parse_clone_url(input: &str) -> Result<Coords, String> {
         return Err(format!("cannot parse clone URL: {input}"));
     }
     let host = parts[0].split(':').next().unwrap_or(parts[0]).to_string();
-    let owner = parts[1].to_string();
-    let repo = strip_git(parts[parts.len() - 1]);
-    Ok(Coords { host, owner, repo })
+    let mut segs: Vec<&str> = parts[1..].to_vec();
+    let all_segs = segs.len();
+    if let Some(dash) = segs.iter().position(|p| *p == "-") {
+        segs.truncate(dash);
+    } else if host.eq_ignore_ascii_case("github.com") && segs.len() > 2 {
+        segs.truncate(2);
+    }
+    if segs.len() < 2 {
+        return Err(format!("cannot parse clone URL: {input}"));
+    }
+    let coords = checked(Coords {
+        host,
+        owner: segs[0].to_string(),
+        repo: strip_git(segs[segs.len() - 1]),
+    })?;
+
+    // Only a scheme URL can be a browser URL; rebuild it from the kept segments.
+    let trimmed_url = match s.find("://") {
+        Some(idx) if segs.len() < all_segs => {
+            let scheme = &s[..idx];
+            let authority = s[idx + 3..].split('/').next().unwrap_or("");
+            Some(format!("{scheme}://{authority}/{}", segs.join("/")))
+        }
+        _ => None,
+    };
+    Ok(Parsed {
+        coords,
+        trimmed_url,
+    })
 }
 
 /// One discovered repo.
@@ -177,7 +236,8 @@ pub fn list(json: bool) -> i32 {
 }
 
 /// `rig repos path <query>` — resolve to exactly one absolute path.
-/// Match tiers: (1) exact `repo` or `owner/repo`; (2) substring of `owner/repo`.
+/// Match tiers: (1) exact `repo`, `owner/repo` or `host/owner/repo`;
+/// (2) substring of `owner/repo`.
 /// Exactly one match -> print path, OK. Zero -> ERR. Many -> ERR (ambiguous).
 pub fn resolve_path(query: &str) -> i32 {
     let entries = discover(&dev_dir());
@@ -185,7 +245,7 @@ pub fn resolve_path(query: &str) -> i32 {
 
     let exact: Vec<&RepoEntry> = entries
         .iter()
-        .filter(|e| e.repo == query || full(e) == query)
+        .filter(|e| e.repo == query || full(e) == query || e.slug() == query)
         .collect();
     let chosen = if !exact.is_empty() {
         exact
@@ -229,13 +289,14 @@ fn zoxide_add(path: &Path) {
 
 /// `rig repos clone <url-or-shorthand>` — clone into the canonical path.
 pub fn clone(spec: &str) -> i32 {
-    let coords = match parse_clone_url(spec) {
-        Ok(c) => c,
+    let parsed = match parse(spec) {
+        Ok(p) => p,
         Err(msg) => {
             eprintln!("{} repos clone: {msg}", crate::prog::name());
             return crate::exit::USAGE;
         }
     };
+    let coords = &parsed.coords;
     let target = coords.path_under(&dev_dir());
 
     if target.join(".git").exists() {
@@ -256,8 +317,11 @@ pub fn clone(spec: &str) -> i32 {
     }
 
     // A full URL clones as given, so an SSH remote keeps SSH auth; only the
-    // `owner/repo` shorthand needs a URL built for it.
-    let url = if spec.contains(':') || spec.contains('@') {
+    // `owner/repo` shorthand needs a URL built for it, and a browser URL is
+    // trimmed back to the repo.
+    let url = if let Some(u) = parsed.trimmed_url {
+        u
+    } else if spec.contains(':') || spec.contains('@') {
         spec.trim().to_string()
     } else {
         coords.https_url()
@@ -333,6 +397,54 @@ mod tests {
             parse_clone_url("acme/widgets").unwrap(),
             coords("github.com", "acme", "widgets")
         );
+    }
+
+    #[test]
+    fn github_browser_url_keeps_owner_and_repo() {
+        let p = parse("https://github.com/acme/widgets/tree/main/src").unwrap();
+        assert_eq!(p.coords, coords("github.com", "acme", "widgets"));
+        assert_eq!(
+            p.trimmed_url.as_deref(),
+            Some("https://github.com/acme/widgets")
+        );
+    }
+
+    #[test]
+    fn github_url_with_query_or_fragment() {
+        assert_eq!(
+            parse_clone_url("https://github.com/acme/widgets?tab=readme#install").unwrap(),
+            coords("github.com", "acme", "widgets")
+        );
+    }
+
+    #[test]
+    fn gitlab_browser_url_drops_dash_segments() {
+        let p = parse("https://gitlab.com/grp/sub/proj/-/blob/main/README.md").unwrap();
+        assert_eq!(p.coords, coords("gitlab.com", "grp", "proj"));
+        assert_eq!(
+            p.trimmed_url.as_deref(),
+            Some("https://gitlab.com/grp/sub/proj")
+        );
+    }
+
+    #[test]
+    fn plain_clone_url_is_not_trimmed() {
+        assert!(parse("https://github.com/acme/widgets.git")
+            .unwrap()
+            .trimmed_url
+            .is_none());
+        assert!(parse("git@github.com:acme/widgets.git")
+            .unwrap()
+            .trimmed_url
+            .is_none());
+    }
+
+    #[test]
+    fn rejects_dot_segments() {
+        assert!(parse_clone_url("../widgets").is_err());
+        assert!(parse_clone_url("acme/..").is_err());
+        assert!(parse_clone_url("https://github.com/../..").is_err());
+        assert!(parse_clone_url("git@github.com:acme/..").is_err());
     }
 
     #[test]
