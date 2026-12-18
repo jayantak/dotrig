@@ -194,8 +194,9 @@ works). This is a byte-identical Rust port of a prior Python helper
 - Without `--check`: writes/updates every expected symlink template, removes
   stale ones no longer listed in the manifest, and prints one `wrote <path>` /
   `removed <path>` line per change (or `agent link templates already current`
-  if nothing changed). Exits `ERR` if the manifest is missing/invalid or a
-  listed skill/path-entry source doesn't exist on disk; `ERR` if a write/remove
+  if nothing changed). Exits `ERR` if the manifest is missing/invalid, has a
+  `version` this binary doesn't support, has a duplicate or non-file-name
+  entry `name`, or a listed skill/path-entry source doesn't exist on disk; `ERR` if a write/remove
   fails.
 - With `--check`: reports drift without writing — `out of date: <path>` for
   templates whose content differs, `stale: <path>` for templates that exist

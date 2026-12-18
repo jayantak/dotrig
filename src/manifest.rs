@@ -4,8 +4,11 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// The newest manifest `version` this binary understands.
+pub const SUPPORTED_VERSION: u32 = 1;
+
 fn default_version() -> u32 {
-    1
+    SUPPORTED_VERSION
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -142,6 +145,49 @@ impl Manifest {
     pub fn load(path: &Path) -> Result<Manifest, String> {
         let text = std::fs::read_to_string(path)
             .map_err(|_| format!("manifest not found: {}", path.display()))?;
-        serde_json::from_str(&text).map_err(|e| format!("manifest is invalid JSON: {e}"))
+        let m: Manifest =
+            serde_json::from_str(&text).map_err(|e| format!("manifest is invalid JSON: {e}"))?;
+        m.check_version()?;
+        Ok(m)
+    }
+
+    /// Refuse a manifest whose `version` this binary doesn't understand, so a
+    /// shape break fails loudly instead of rendering wrong templates.
+    pub fn check_version(&self) -> Result<(), String> {
+        match self.version {
+            0 => Err("manifest version 0 is invalid (versions start at 1)".to_string()),
+            v if v > SUPPORTED_VERSION => Err(format!(
+                "manifest version {v} is newer than this {} supports ({SUPPORTED_VERSION}); upgrade it",
+                crate::prog::name()
+            )),
+            _ => Ok(()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(json: &str) -> Manifest {
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn missing_version_defaults_to_supported() {
+        let m = parse("{}");
+        assert_eq!(m.version, SUPPORTED_VERSION);
+        assert!(m.check_version().is_ok());
+    }
+
+    #[test]
+    fn newer_version_is_refused() {
+        let err = parse(r#"{"version": 2}"#).check_version().unwrap_err();
+        assert!(err.contains("manifest version 2 is newer"), "{err}");
+    }
+
+    #[test]
+    fn version_zero_is_refused() {
+        assert!(parse(r#"{"version": 0}"#).check_version().is_err());
     }
 }

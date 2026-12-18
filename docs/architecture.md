@@ -97,8 +97,13 @@ commands) computes:
 
 `version` in the manifest is reserved for a future shape-breaking change (an
 additive field bumps the crate's minor version and keeps `version: 1`; a
-shape break bumps `version` and the parser can refuse older manifests). It is
-parsed but not yet enforced.
+shape break bumps `version`). `Manifest::load` enforces it: a `version` newer
+than `manifest::SUPPORTED_VERSION` (or `0`) is refused with an "upgrade"
+message, so an old binary never renders templates from a shape it doesn't
+understand.
+
+Every skill and PATH-entry `name` must be a single file name (no `/`, `\`,
+`.`, `..` or control characters), since it becomes `symlink_<name>.tmpl`.
 
 ## Why shell out instead of reimplement
 

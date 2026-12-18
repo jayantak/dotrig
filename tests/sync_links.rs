@@ -296,3 +296,44 @@ fn missing_skill_dir_errors() {
         .failure()
         .stderr(predicates::str::contains("listed skill does not exist"));
 }
+
+#[test]
+fn newer_manifest_version_is_refused() {
+    let tmp = std::env::temp_dir().join("dotrig-synclinks-version");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    fake_root(&tmp);
+    fs::write(
+        tmp.join("agents-source/manifest.json"),
+        r#"{"version":2,"codex_skills":["demo-skill"]}"#,
+    )
+    .unwrap();
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["dots", "sync-links", "--check"])
+        .env("RIG_SYNC_ROOT", &tmp)
+        .assert()
+        .code(1)
+        .stderr(predicates::str::contains("manifest version 2 is newer"));
+}
+
+#[test]
+fn path_entry_name_with_slash_is_refused() {
+    let tmp = std::env::temp_dir().join("dotrig-synclinks-badname");
+    let _ = fs::remove_dir_all(&tmp);
+    fs::create_dir_all(&tmp).unwrap();
+    fake_root(&tmp);
+    fs::write(
+        tmp.join("agents-source/manifest.json"),
+        r#"{"path_entries":[{"name":"../escape","source":"agents-source/bin/demo-helper"}]}"#,
+    )
+    .unwrap();
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["dots", "sync-links"])
+        .env("RIG_SYNC_ROOT", &tmp)
+        .assert()
+        .code(1)
+        .stderr(predicates::str::contains("must be a single file name"));
+    assert!(!tmp.join("dot_local/escape.tmpl").exists());
+}

@@ -38,6 +38,22 @@ fn dedup(items: &[String], label: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// A link name becomes a file name (`symlink_<name>.tmpl`) and the symlink's
+/// basename, so it must be a single plain path component.
+fn check_link_name(name: &str, label: &str) -> Result<(), String> {
+    let bad = name == "."
+        || name == ".."
+        || name.contains('/')
+        || name.contains('\\')
+        || name.chars().any(char::is_control);
+    if bad {
+        return Err(format!(
+            "{label} name must be a single file name (no '/', '\\', '.', '..' or control characters): {name:?}"
+        ));
+    }
+    Ok(())
+}
+
 /// Resolve an explicit `source` string (shared by skill and PATH entries) to
 /// (on-disk path to validate, template body to write). Absolute → literal;
 /// `~/`|`$HOME/` → rendered under `.chezmoi.homeDir` (an external clone outside
@@ -94,6 +110,9 @@ pub fn expected(root: &Path, m: &Manifest) -> Result<BTreeMap<PathBuf, String>, 
         return Err("codex_skills entries must include name".to_string());
     }
     dedup(&skill_names, "codex skill")?;
+    for n in &skill_names {
+        check_link_name(n, "codex skill")?;
+    }
 
     for entry in &m.codex_skills {
         let name = entry.name();
@@ -112,6 +131,9 @@ pub fn expected(root: &Path, m: &Manifest) -> Result<BTreeMap<PathBuf, String>, 
         return Err("path_entries entries must include name".to_string());
     }
     dedup(&names, "PATH entry")?;
+    for n in &names {
+        check_link_name(n, "PATH entry")?;
+    }
 
     for entry in &m.path_entries {
         if entry.source.is_empty() {
