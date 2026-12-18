@@ -37,6 +37,23 @@ pub fn run(args: Args) -> i32 {
     let commit_msg = format!("agents: {}", args.message);
 
     if args.dry_run {
+        // Match the real run's "nothing to commit" no-op, so an agent can
+        // dry-run first and trust the answer.
+        let porcelain = Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(&dir)
+            .output();
+        match porcelain {
+            Ok(o) if o.status.success() && o.stdout.is_empty() => {
+                println!("chezmoi-agent-sync: no changes to commit");
+                return crate::exit::OK;
+            }
+            Ok(o) if o.status.success() => {}
+            _ => {
+                eprintln!("chezmoi-agent-sync: git status failed");
+                return crate::exit::EXTERNAL;
+            }
+        }
         // Show staged-vs-not without mutating. `git add -A --dry-run` lists
         // what would be staged.
         let _ = git(&dir, &["add", "-A", "--dry-run"]);

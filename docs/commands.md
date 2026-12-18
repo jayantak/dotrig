@@ -220,11 +220,13 @@ works). This is a byte-identical Rust port of a prior Python helper
 Port of `chezmoi-agent-sync`: `git add -A`, commit with message
 `agents: <message>` (default message `sync agent edits`), then `git push`
 unless `--no-push`. No-ops cleanly (`OK`, "no changes to commit") if nothing
-was staged. `--dry-run` runs `git add -A --dry-run` and prints what
-would happen without mutating anything.
+was staged. `--dry-run` mutates nothing: on a clean tree it prints the same
+"no changes to commit" line, otherwise it runs `git add -A --dry-run` and
+prints the commit message (and whether it would push).
 
 | Failure | Exit |
 |---|---|
+| `git status` fails (`--dry-run`) | `EXTERNAL` |
 | `git add` fails | `EXTERNAL` |
 | `git commit` fails | `EXTERNAL` |
 | `git push` fails (when pushing) | `EXTERNAL` |
