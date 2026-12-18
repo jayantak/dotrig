@@ -125,8 +125,10 @@ pub fn run() -> i32 {
                 .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         });
     if let Some(b) = branch {
+        // `git diff --quiet` exits 1 for "differs"; any other failure (e.g. a
+        // fresh repo whose HEAD has no commit yet) isn't evidence of changes.
         let dirty = git(&cwd, &["diff", "--quiet", "--ignore-submodules", "HEAD"])
-            .map(|o| if o.status.success() { "" } else { "*" })
+            .map(|o| if o.status.code() == Some(1) { "*" } else { "" })
             .unwrap_or("");
         git_seg = format!(" ({b}{dirty})");
     }

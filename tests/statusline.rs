@@ -129,3 +129,56 @@ fn ctx_segment_from_transcript() {
         .success()
         .stdout(expected);
 }
+
+fn git_in(dir: &std::path::Path, args: &[&str]) {
+    let ok = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+fn statusline_in(d: &str) -> String {
+    let out = Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["agent", "statusline"])
+        .env("CLAUDE_STATUSLINE_NO_PR", "1")
+        .env("CLAUDE_STATUSLINE_NO_CTX", "1")
+        .env_remove("AWS_PROFILE_PRETTY")
+        .env_remove("SST_STAGE")
+        .write_stdin(input(d))
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    String::from_utf8(out).unwrap()
+}
+
+#[test]
+fn fresh_repo_without_commits_is_not_dirty() {
+    let dir = std::env::temp_dir().join("dotrig-sl-unborn");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    git_in(&dir, &["init", "-q", "-b", "main"]);
+    let out = statusline_in(dir.to_str().unwrap());
+    assert!(out.ends_with(" (main)"), "{out:?}");
+}
+
+#[test]
+fn modified_tracked_file_marks_dirty() {
+    let dir = std::env::temp_dir().join("dotrig-sl-dirty");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    git_in(&dir, &["init", "-q", "-b", "main"]);
+    git_in(&dir, &["config", "user.email", "t@t"]);
+    git_in(&dir, &["config", "user.name", "t"]);
+    std::fs::write(dir.join("f"), "x").unwrap();
+    git_in(&dir, &["add", "-A"]);
+    git_in(&dir, &["commit", "-qm", "i"]);
+    std::fs::write(dir.join("f"), "y").unwrap();
+    let out = statusline_in(dir.to_str().unwrap());
+    assert!(out.ends_with(" (main*)"), "{out:?}");
+}
