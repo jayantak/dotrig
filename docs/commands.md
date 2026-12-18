@@ -143,7 +143,9 @@ pipes it to `$DCG_BIN` on stdin, and maps its `hookSpecificOutput.permissionDeci
 back to this hook's own allow/deny shape.
 
 **Degrades to allow on every failure path** — unparsable stdin, empty
-command, `$DCG_BIN` not spawnable, no output, unparsable output. The only way
+command, `$DCG_BIN` not spawnable, no output, unparsable output, or
+`$DCG_BIN` still running after `DCG_TIMEOUT_MS` (default `30000`; the engine
+is killed). The only way
 to get a deny is an explicit `permissionDecision: "deny"` from `$DCG_BIN`.
 Also honors the payload's top-level `cwd` by `chdir`-ing into it before
 invoking `$DCG_BIN`, best-effort. (This hook reads the Codex/Cursor shape: the

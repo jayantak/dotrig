@@ -56,6 +56,7 @@ reference (flags, environment gating, exit codes).
 | statusline | `SST_STAGE` | Renders an SST stage segment when set. |
 | aws context | `AWS_PROFILE`, `AGENT_NAME` | Emits context only when `AWS_PROFILE` is set. |
 | hooks | `DCG_BIN` | Policy-engine binary for `dcg-pre-shell` (default `dcg`). |
+| hooks | `DCG_TIMEOUT_MS` | Kill `$DCG_BIN` and allow after this many ms (default `30000`). |
 | dots | `RIG_SYNC_ROOT` | chezmoi source root for `sync-links` (default: `chezmoi source-path`). |
 | dots | `RIG_SOURCE_PATH` | chezmoi source repo for `commit` (default: `chezmoi source-path`). |
 

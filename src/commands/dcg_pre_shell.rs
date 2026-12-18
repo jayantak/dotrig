@@ -1,9 +1,63 @@
 //! Port of dcg-pre-shell.py: bridge a Bash command through the `dcg` policy
-//! engine for Codex/Cursor PreToolUse. Default-allow on any failure. Output
+//! engine for Codex/Cursor PreToolUse. Default-allow on any failure, including
+//! an engine that runs past `DCG_TIMEOUT_MS` (default 30s). Output
 //! shape (key order, `json.dumps` spacing, no trailing newline) is frozen.
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// How long `$DCG_BIN` may run before the hook gives up and allows, so a hung
+/// policy engine can't stall every shell command. `DCG_TIMEOUT_MS` overrides.
+const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+
+fn timeout() -> Duration {
+    let ms = std::env::var("DCG_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .unwrap_or(DEFAULT_TIMEOUT_MS);
+    Duration::from_millis(ms)
+}
+
+/// Feed `input` to the spawned child and collect its stdout, killing it if it
+/// runs past `limit`. `None` on any failure or timeout.
+fn run_with_timeout(
+    mut child: std::process::Child,
+    input: &[u8],
+    limit: Duration,
+) -> Option<Vec<u8>> {
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(input);
+    } // stdin dropped here: the child sees EOF
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = stdout.read_to_end(&mut buf);
+        buf
+    });
+    // Drain stderr too, so a chatty engine can't block on a full pipe.
+    if let Some(mut stderr) = child.stderr.take() {
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        });
+    }
+    let deadline = Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    reader.join().ok()
+}
 
 const ALLOW: &str = r#"{"permission": "allow", "continue": true, "userMessage": "", "agentMessage": "", "user_message": "", "agent_message": ""}"#;
 
@@ -47,24 +101,18 @@ pub fn run() -> i32 {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn();
-    let mut child = match child {
+    let child = match child {
         Ok(c) => c,
         Err(_) => {
             allow();
             return crate::exit::OK;
         }
     };
-    if let Some(stdin) = child.stdin.as_mut() {
-        let _ = stdin.write_all(hook_input.as_bytes());
-    }
-    let out = match child.wait_with_output() {
-        Ok(o) => o,
-        Err(_) => {
-            allow();
-            return crate::exit::OK;
-        }
+    let Some(out) = run_with_timeout(child, hook_input.as_bytes(), timeout()) else {
+        allow();
+        return crate::exit::OK;
     };
-    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stdout = String::from_utf8_lossy(&out);
     let stdout = stdout.trim();
     if stdout.is_empty() {
         allow();

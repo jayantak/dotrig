@@ -78,3 +78,39 @@ fn dcg_allow_allows() {
         .success()
         .stdout(ALLOW);
 }
+
+#[test]
+fn hung_dcg_times_out_to_allow() {
+    let bin = fake_dcg(
+        "hang",
+        r#"sleep 30; printf '%s' '{"hookSpecificOutput":{"permissionDecision":"deny"}}'"#,
+    );
+    let started = std::time::Instant::now();
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["agent", "hook", "dcg-pre-shell"])
+        .env("DCG_BIN", &bin)
+        .env("DCG_TIMEOUT_MS", "300")
+        .write_stdin(r#"{"command":"ls","cwd":""}"#)
+        .assert()
+        .success()
+        .stdout(ALLOW);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+}
+
+#[test]
+fn slow_dcg_within_timeout_still_denies() {
+    let bin = fake_dcg(
+        "slow-deny",
+        r#"sleep 0.2; printf '%s' '{"hookSpecificOutput":{"permissionDecision":"deny","permissionDecisionReason":"slow"}}'"#,
+    );
+    Command::cargo_bin("dotrig")
+        .unwrap()
+        .args(["agent", "hook", "dcg-pre-shell"])
+        .env("DCG_BIN", &bin)
+        .env("DCG_TIMEOUT_MS", "5000")
+        .write_stdin(r#"{"command":"rm -rf /","cwd":""}"#)
+        .assert()
+        .success()
+        .stdout(predicates::str::contains(r#""permission": "deny""#));
+}
