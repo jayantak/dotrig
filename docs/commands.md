@@ -103,9 +103,11 @@ malformed input rather than failing the calling agent's tool call.
 
 ### `gh-strip-token`
 
-Claude Code hook. If `tool_input.command` contains a bare `gh ` invocation
-(matched at the start of the command or after a `|`/`;`/`&` run — see
-`contains_bare_gh` in [`src/commands/hooks/mod.rs`](../src/commands/hooks/mod.rs)),
+Claude Code hook. If `tool_input.command` contains a bare `gh` invocation
+(matched at the start of any line, after optional indentation, after a
+`|`/`;`/`&` run, or inside a `$(…)` / backtick substitution — see `GH_PREFIX`
+and `contains_bare_gh` in
+[`src/commands/hooks/mod.rs`](../src/commands/hooks/mod.rs)),
 rewrites it to `env -u GITHUB_TOKEN -u GH_TOKEN gh ...` so `gh` falls back to
 keyring auth instead of a shell-exported PAT, and returns the rewrite via
 `hookSpecificOutput.updatedInput.command`. No match → prints `{}`.
@@ -113,8 +115,9 @@ keyring auth instead of a shell-exported PAT, and returns the rewrite via
 ### `codex-gh-guard`
 
 Codex hook. Codex can't rewrite tool input, so instead of rewriting it denies:
-if the command contains a bare `gh` invocation that isn't already
-env-guarded, responds with `permissionDecision: "deny"` and a reason telling
+if the command contains any bare `gh` invocation (same matching as
+`gh-strip-token`; a `gh` already behind `env -u GITHUB_TOKEN …` never counts as
+bare, but one guarded run doesn't excuse another bare one), responds with `permissionDecision: "deny"` and a reason telling
 the agent to rerun with the `env -u GITHUB_TOKEN -u GH_TOKEN gh ...` prefix.
 Empty command → exits `OK` with no stdout at all (matches the original shell
 hook's silent pass-through).
@@ -130,8 +133,9 @@ back to this hook's own allow/deny shape.
 **Degrades to allow on every failure path** — unparsable stdin, empty
 command, `$DCG_BIN` not spawnable, no output, unparsable output. The only way
 to get a deny is an explicit `permissionDecision: "deny"` from `$DCG_BIN`.
-Also honors `tool_input.cwd` (or `payload.cwd` for this hook specifically) by
-`chdir`-ing into it before invoking `$DCG_BIN`, best-effort.
+Also honors the payload's top-level `cwd` by `chdir`-ing into it before
+invoking `$DCG_BIN`, best-effort. (This hook reads the Codex/Cursor shape: the
+command and cwd are top-level `command` / `cwd`, not under `tool_input`.)
 
 The exact JSON key order and spacing in the allow/deny responses is frozen
 (ported from a shell/jq implementation); don't reformat it without checking
